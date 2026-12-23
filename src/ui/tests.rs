@@ -34,6 +34,12 @@ fn select(app: &Entity<Resizer>, cx: &mut VisualTestContext) -> bool {
         let hwnd = app.windows.iter().find(|w| !w.elevated).map(|w| w.hwnd);
         if let Some(hwnd) = hwnd {
             app.select(hwnd, cx);
+            // Feste Ausgangslage: Das echte Fenster kann winzig sein oder über den Rand ragen.
+            if let Some(area) = app.area() {
+                let (w, h) = (area.w / 2, area.h / 2);
+                app.geo.load(Rect { x: area.x + w / 2, y: area.y + h / 2, w, h }, area);
+                app.sync_edits(cx);
+            }
         }
         hwnd.is_some()
     });
