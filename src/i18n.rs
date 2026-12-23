@@ -46,6 +46,7 @@ pub struct Texts {
     pub windows: &'static str,
     pub refresh: &'static str,
     pub search_hint: &'static str,
+    pub search_clear: &'static str,
     pub elevated_hint: &'static str,
     pub no_windows: &'static str,
     pub select_window: &'static str,
@@ -66,7 +67,8 @@ pub struct Texts {
     pub apply: &'static str,
     pub load_current: &'static str,
     pub live: &'static str,
-    pub live_hint: &'static str,
+    /// Steht in der Aktionsleiste, solange „Live anwenden“ an ist.
+    pub live_active: &'static str,
     pub applied: &'static str,
     pub access_denied: &'static str,
     pub error: &'static str,
@@ -81,6 +83,9 @@ pub struct Texts {
     pub theme_dark: &'static str,
     pub language: &'static str,
     pub close: &'static str,
+    pub minimize: &'static str,
+    pub maximize: &'static str,
+    pub restore: &'static str,
     pub start_failed: &'static str,
 }
 
@@ -88,6 +93,7 @@ const DE: Texts = Texts {
     windows: "Fenster",
     refresh: "Aktualisieren",
     search_hint: "Fenster suchen…",
+    search_clear: "Suche leeren",
     elevated_hint: "Läuft mit Administratorrechten. Starte Wndw Reszr als \
                     Administrator, um dieses Fenster zu ändern.",
     no_windows: "Keine Fenster gefunden.",
@@ -109,7 +115,7 @@ const DE: Texts = Texts {
     apply: "Anwenden",
     load_current: "Aktuelle Werte laden",
     live: "Live anwenden",
-    live_hint: "Nur ohne „Live anwenden“ verfügbar",
+    live_active: "Das Fenster folgt den Feldern.",
     applied: "Gesetzt",
     access_denied: "Zugriff verweigert: Das Fenster läuft mit Administratorrechten. \
                     Starte diese App ebenfalls als Administrator.",
@@ -130,13 +136,18 @@ const DE: Texts = Texts {
     theme_dark: "Dunkel",
     language: "Sprache",
     close: "Schließen",
-    start_failed: "Wndw Reszr konnte nicht starten. Die App braucht OpenGL 2.0 oder \n                   neuer, ein aktueller Grafiktreiber kann helfen.",
+    minimize: "Minimieren",
+    maximize: "Maximieren",
+    restore: "Wiederherstellen",
+    start_failed: "Wndw Reszr konnte nicht starten. Die App braucht DirectX 11, \
+                   ein aktueller Grafiktreiber kann helfen.",
 };
 
 const EN: Texts = Texts {
     windows: "Windows",
     refresh: "Refresh",
     search_hint: "Search windows…",
+    search_clear: "Clear search",
     elevated_hint: "Runs with administrator rights. Start Wndw Reszr as \
                     administrator to change this window.",
     no_windows: "No windows found.",
@@ -158,7 +169,7 @@ const EN: Texts = Texts {
     apply: "Apply",
     load_current: "Load current values",
     live: "Apply live",
-    live_hint: "Only available while “Apply live” is off",
+    live_active: "The window follows the fields.",
     applied: "Set",
     access_denied: "Access denied: the window runs with administrator rights. \
                     Start this app as administrator as well.",
@@ -179,5 +190,9 @@ const EN: Texts = Texts {
     theme_dark: "Dark",
     language: "Language",
     close: "Close",
-    start_failed: "Wndw Reszr could not start. The app needs OpenGL 2.0 or newer, \n                   an up-to-date graphics driver may help.",
+    minimize: "Minimize",
+    maximize: "Maximize",
+    restore: "Restore",
+    start_failed: "Wndw Reszr could not start. The app needs DirectX 11, \
+                   an up-to-date graphics driver may help.",
 };

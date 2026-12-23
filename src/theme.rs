@@ -1,168 +1,126 @@
-//! Farben, Schrift und Widget-Stil der Oberfläche.
+//! Farben und Schriften der Oberfläche.
 
-use std::sync::Arc;
+use std::borrow::Cow;
 
-use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Stroke, TextStyle,
-};
+use gpui::{App, BoxShadow, FontWeight, Hsla, Styled, hsla, px, relative, rgb};
 
 /// Farben der Oberfläche für ein Design.
 pub struct Palette {
-    pub bg: Color32,
-    pub sidebar: Color32,
-    pub card: Color32,
-    pub input: Color32,
-    pub control: Color32,
-    pub control_hover: Color32,
-    pub control_active: Color32,
-    pub border: Color32,
-    pub border_strong: Color32,
-    pub text: Color32,
-    pub muted: Color32,
-    pub accent: Color32,
-    pub accent_soft: Color32,
-    pub success: Color32,
-    pub error: Color32,
+    /// Fenstergrund, auf dem auch die Fensterliste liegt.
+    pub bg: Hsla,
+    /// Die schwebende Fläche des Editors.
+    pub panel: Hsla,
+    /// Deckkraft von Grund und Editorfläche über Acryl, dieselbe wie bei Arke.
+    pub bg_alpha: f32,
+    pub panel_alpha: f32,
+    /// Vertiefte Felder innerhalb der Fläche: Vorschau, Werte.
+    pub field: Hsla,
+    /// Umschalter, Marken und anderes, das sich vom Grund abhebt.
+    pub control: Hsla,
+    pub hover: Hsla,
+    pub pressed: Hsla,
+    pub border: Hsla,
+    pub border_strong: Hsla,
+    pub text: Hsla,
+    pub muted: Hsla,
+    /// Überschriften in Großbuchstaben und Nebensächliches.
+    pub faint: Hsla,
+    pub accent: Hsla,
+    pub accent_soft: Hsla,
+    pub success: Hsla,
+    pub error: Hsla,
+    pub shadow: Hsla,
+    /// Grund des Dialogs und der Tooltips, immer deckend.
+    pub layer: Hsla,
 }
 
-const DARK: Palette = Palette {
-    bg: Color32::from_rgb(0x16, 0x18, 0x1D),
-    sidebar: Color32::from_rgb(0x10, 0x12, 0x16),
-    card: Color32::from_rgb(0x1D, 0x20, 0x27),
-    input: Color32::from_rgb(0x0E, 0x10, 0x14),
-    control: Color32::from_rgb(0x28, 0x2C, 0x35),
-    control_hover: Color32::from_rgb(0x32, 0x37, 0x42),
-    control_active: Color32::from_rgb(0x3A, 0x40, 0x4D),
-    border: Color32::from_rgb(0x2B, 0x2F, 0x39),
-    border_strong: Color32::from_rgb(0x41, 0x47, 0x54),
-    text: Color32::from_rgb(0xE6, 0xE8, 0xEC),
-    muted: Color32::from_rgb(0x8B, 0x93, 0xA1),
-    accent: Color32::from_rgb(0x3D, 0x7E, 0xF5),
-    accent_soft: Color32::from_rgb(0x1E, 0x2C, 0x48),
-    success: Color32::from_rgb(0x4A, 0xD0, 0x80),
-    error: Color32::from_rgb(0xFF, 0x6B, 0x6B),
-};
-
-const LIGHT: Palette = Palette {
-    bg: Color32::from_rgb(0xF3, 0xF4, 0xF6),
-    sidebar: Color32::from_rgb(0xE8, 0xEA, 0xEE),
-    card: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    input: Color32::from_rgb(0xED, 0xEF, 0xF3),
-    control: Color32::from_rgb(0xDE, 0xE1, 0xE7),
-    control_hover: Color32::from_rgb(0xD3, 0xD7, 0xDE),
-    control_active: Color32::from_rgb(0xC6, 0xCB, 0xD4),
-    border: Color32::from_rgb(0xD9, 0xDC, 0xE2),
-    border_strong: Color32::from_rgb(0xB4, 0xBA, 0xC5),
-    text: Color32::from_rgb(0x1B, 0x1E, 0x24),
-    muted: Color32::from_rgb(0x5F, 0x67, 0x75),
-    accent: Color32::from_rgb(0x2F, 0x6F, 0xEB),
-    accent_soft: Color32::from_rgb(0xD6, 0xE4, 0xFD),
-    success: Color32::from_rgb(0x1F, 0x9D, 0x55),
-    error: Color32::from_rgb(0xD1, 0x34, 0x38),
-};
-
-/// Farben des Designs, in dem `ui` gerade gezeichnet wird.
-pub fn colors(ui: &egui::Ui) -> &'static Palette {
-    if ui.visuals().dark_mode { &DARK } else { &LIGHT }
-}
-
-const SEMIBOLD: &str = "semibold";
-
-/// Schriftfamilie für Überschriften und Abschnittstitel.
-pub fn semibold() -> FontFamily {
-    FontFamily::Name(SEMIBOLD.into())
-}
-
-/// Richtet Schrift und Stil für beide Designs ein. Welches gilt, legt
-/// `Context::set_theme` fest.
-pub fn apply(ctx: &egui::Context) {
-    ctx.set_fonts(fonts());
-    ctx.style_mut_of(egui::Theme::Dark, |style| apply_style(style, &DARK));
-    ctx.style_mut_of(egui::Theme::Light, |style| apply_style(style, &LIGHT));
-}
-
-fn apply_style(style: &mut egui::Style, colors: &Palette) {
-    style.text_styles = [
-        (
-            TextStyle::Small,
-            FontId::new(12.0, FontFamily::Proportional),
-        ),
-        (TextStyle::Body, FontId::new(14.0, FontFamily::Proportional)),
-        (
-            TextStyle::Button,
-            FontId::new(14.0, FontFamily::Proportional),
-        ),
-        (TextStyle::Heading, FontId::new(20.0, semibold())),
-        (
-            TextStyle::Monospace,
-            FontId::new(13.0, FontFamily::Monospace),
-        ),
-    ]
-    .into();
-
-    let spacing = &mut style.spacing;
-    spacing.item_spacing = egui::vec2(8.0, 8.0);
-    spacing.button_padding = egui::vec2(12.0, 5.0);
-    spacing.interact_size.y = 28.0;
-
-    let visuals = &mut style.visuals;
-    visuals.panel_fill = colors.bg;
-    visuals.window_fill = colors.card;
-    visuals.extreme_bg_color = colors.input;
-    visuals.weak_text_color = Some(colors.muted);
-    visuals.error_fg_color = colors.error;
-    visuals.selection.bg_fill = colors.accent;
-    visuals.selection.stroke = Stroke::new(1.0, Color32::WHITE);
-
-    let widgets = &mut visuals.widgets;
-    widgets.noninteractive.bg_stroke = Stroke::new(1.0, colors.border);
-    widgets.noninteractive.fg_stroke.color = colors.text;
-    for (state, fill, border) in [
-        (&mut widgets.inactive, colors.control, colors.border),
-        (&mut widgets.hovered, colors.control_hover, colors.border_strong),
-        (&mut widgets.active, colors.control_active, colors.accent),
-        (&mut widgets.open, colors.control_active, colors.border_strong),
-    ] {
-        state.bg_fill = fill;
-        state.weak_bg_fill = fill;
-        state.bg_stroke = Stroke::new(1.0, border);
-        state.fg_stroke.color = colors.text;
-        state.expansion = 0.0;
-    }
-    for state in [
-        &mut widgets.noninteractive,
-        &mut widgets.inactive,
-        &mut widgets.hovered,
-        &mut widgets.active,
-        &mut widgets.open,
-    ] {
-        state.corner_radius = CornerRadius::same(6);
+/// Rahmen, Felder und Hover sind durchscheinende Textfarbe, damit sie auf Acryl nicht wie
+/// aufgeklebt wirken.
+pub fn palette(dark: bool) -> Palette {
+    let c = |hex: u32| Hsla::from(rgb(hex));
+    if dark {
+        let text = c(0xE9EBEF);
+        Palette {
+            bg: c(0x0E1013),
+            panel: c(0x1E1E1F),
+            bg_alpha: 0.60,
+            panel_alpha: 0.68,
+            field: hsla(0.0, 0.0, 0.0, 0.22),
+            control: text.opacity(0.09),
+            hover: text.opacity(0.06),
+            pressed: text.opacity(0.10),
+            border: text.opacity(0.10),
+            border_strong: text.opacity(0.24),
+            text,
+            muted: c(0xA6ACB8),
+            faint: c(0x8C94A2),
+            accent: c(0x5B93FF),
+            accent_soft: c(0x5B93FF).opacity(0.18),
+            success: c(0x4AD080),
+            error: c(0xFF7B7B),
+            shadow: hsla(0.0, 0.0, 0.0, 0.30),
+            layer: c(0x242426),
+        }
+    } else {
+        let text = c(0x15181E);
+        Palette {
+            bg: c(0xECEEF2),
+            panel: c(0xFFFFFF),
+            bg_alpha: 0.48,
+            panel_alpha: 0.83,
+            field: text.opacity(0.03),
+            control: text.opacity(0.07),
+            hover: text.opacity(0.05),
+            pressed: text.opacity(0.09),
+            border: text.opacity(0.10),
+            border_strong: text.opacity(0.24),
+            text,
+            muted: c(0x4A515D),
+            faint: c(0x5F6673),
+            accent: c(0x2F6FEB),
+            accent_soft: c(0x2F6FEB).opacity(0.12),
+            success: c(0x1F9D55),
+            error: c(0xC42B30),
+            shadow: hsla(0.0, 0.0, 0.0, 0.12),
+            layer: c(0xFAFAFA),
+        }
     }
 }
 
-/// Segoe UI als Hauptschrift; fehlt sie, bleiben die eingebauten egui-Schriften.
-fn fonts() -> FontDefinitions {
-    let mut fonts = FontDefinitions::default();
-    let windows = std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into());
-    let dir = std::path::Path::new(&windows).join("Fonts");
-    let mut load = |name: &str, file: &str| {
-        let bytes = std::fs::read(dir.join(file)).ok()?;
-        fonts
-            .font_data
-            .insert(name.to_owned(), Arc::new(FontData::from_owned(bytes)));
-        Some(name.to_owned())
-    };
-    let regular = load("segoe-ui", "segoeui.ttf");
-    let bold = load("segoe-ui-semibold", "seguisb.ttf");
+pub fn shadow(y: f32, blur: f32, color: Hsla) -> Vec<BoxShadow> {
+    vec![BoxShadow::new(px(0.0), px(y), color).blur_radius(px(blur))]
+}
 
-    let proportional = fonts.families.entry(FontFamily::Proportional).or_default();
-    if let Some(regular) = regular {
-        proportional.insert(0, regular);
+/// Größe und Stärke einer Schrift.
+#[derive(Clone, Copy)]
+pub struct Type(pub f32, pub f32);
+
+pub const BODY: Type = Type(14.0, 400.0);
+pub const SMALL: Type = Type(12.0, 400.0);
+pub const SMALL_STRONG: Type = Type(12.0, 600.0);
+pub const LABEL: Type = Type(14.0, 400.0);
+pub const LABEL_STRONG: Type = Type(14.0, 600.0);
+/// Kleine Überschrift, wird in Großbuchstaben gesetzt.
+pub const CAPTION: Type = Type(12.0, 600.0);
+pub const TITLE: Type = Type(20.0, 600.0);
+pub const NUMBER: Type = Type(24.0, 500.0);
+
+pub trait TypeExt: Styled {
+    fn ty(self, Type(size, weight): Type) -> Self {
+        self.text_size(px(size)).font_weight(FontWeight(weight)).line_height(relative(1.3))
     }
-    let mut heading = proportional.clone();
-    if let Some(bold) = bold {
-        heading.insert(0, bold);
-    }
-    fonts.families.insert(semibold(), heading);
-    fonts
+}
+
+impl<T: Styled> TypeExt for T {}
+
+pub const FONT: &str = "Inter";
+
+pub fn load_fonts(cx: &App) {
+    let fonts: [&'static [u8]; 3] = [
+        include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+        include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+        include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    ];
+    // Schlägt das fehl, nimmt GPUI die Systemschrift.
+    let _ = cx.text_system().add_fonts(fonts.map(Cow::Borrowed).to_vec());
 }

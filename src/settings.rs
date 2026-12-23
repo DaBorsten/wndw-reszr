@@ -2,9 +2,14 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::ThemePreference;
-
 use crate::i18n::Lang;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum ThemePreference {
+    System,
+    Light,
+    Dark,
+}
 
 pub struct Settings {
     pub theme: ThemePreference,

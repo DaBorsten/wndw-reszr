@@ -7,25 +7,32 @@ use std::sync::OnceLock;
 use std::sync::mpsc;
 
 use windows::Win32::Foundation::{
-    CloseHandle, E_ACCESSDENIED, HANDLE, HWND, LPARAM, POINT, RECT, WPARAM,
+    CloseHandle, E_ACCESSDENIED, HANDLE, HWND, LPARAM, POINT, RECT, SIZE, WPARAM,
 };
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute,
+    DWMSBT_TRANSIENTWINDOW, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWINDOWATTRIBUTE, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GdiFlush, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST,
+    DeleteDC, DeleteObject, GdiFlush, GetDIBits, GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST,
     MONITORINFO, MonitorFromRect, MonitorFromWindow, SelectObject,
 };
 use windows::Win32::Security::{
     GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
     TOKEN_QUERY, TokenIntegrityLevel,
 };
+use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::System::Com::StructuredStorage::PropVariantToBSTR;
 use windows::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
+use windows::Win32::UI::Shell::{
+    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     DI_NORMAL, DrawIconEx, EVENT_OBJECT_LOCATIONCHANGE, EnumWindows, GCLP_HICON, GCLP_HICONSM, GWL_EXSTYLE, GetClassLongPtrW,
     GetClassNameW, GetCursorPos, GetWindowLongW, GetWindowPlacement, GetWindowRect,
@@ -183,28 +190,101 @@ unsafe fn dwm_attribute<T>(hwnd: HWND, attribute: DWMWINDOWATTRIBUTE, value: &mu
     }
 }
 
+/// Legt Acryl hinter das Fenster und stellt dessen Rahmen auf hell oder dunkel. `false`, wenn
+/// Windows das Material nicht kennt (vor Windows 11 22H2).
+pub fn set_acrylic(hwnd: HWND, dark: bool) -> bool {
+    unsafe {
+        let dark = BOOL::from(dark);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &dark as *const BOOL as *const c_void,
+            size_of::<BOOL>() as u32,
+        );
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            &DWMSBT_TRANSIENTWINDOW as *const _ as *const c_void,
+            size_of_val(&DWMSBT_TRANSIENTWINDOW) as u32,
+        )
+        .is_ok()
+    }
+}
+
 /// Kantenlänge der Fenstersymbole in Pixeln.
 pub const ICON_SIZE: usize = 32;
 
-/// Symbol des Fensters mit `ICON_SIZE` Kantenlänge als RGBA mit vormultipliziertem Alpha.
+/// Symbol des Fensters mit `ICON_SIZE` Kantenlänge als BGRA, wie GPUI Bilder erwartet.
 pub fn icon(hwnd: HWND) -> Option<Vec<u8>> {
+    window_icon(hwnd).or_else(|| app_icon(hwnd))
+}
+
+/// 32-Bit-Bild mit `ICON_SIZE` Breite, oberste Zeile zuerst.
+fn bitmap_info(height: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: ICON_SIZE as i32,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+/// Rechnet die mit `alpha` vormultiplizierte Farbe zurück.
+fn straight([b, g, r]: [u8; 3], alpha: u8) -> [u8; 4] {
+    let channel = |v: u8| (v as u32 * 255 / alpha.max(1) as u32).min(255) as u8;
+    [channel(b), channel(g), channel(r), alpha]
+}
+
+/// Symbol der App aus dem Startmenü. UWP-Fenster wie die Windows-Einstellungen haben
+/// kein eigenes, nur die Kennung ihrer App.
+fn app_icon(hwnd: HWND) -> Option<Vec<u8>> {
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd).ok()?;
+        let id = PropVariantToBSTR(&store.GetValue(&PKEY_AppUserModel_ID).ok()?).ok()?;
+        if id.is_empty() {
+            return None;
+        }
+        let path = HSTRING::from(format!("shell:AppsFolder\\{id}"));
+        let item: IShellItemImageFactory = SHCreateItemFromParsingName(&path, None).ok()?;
+        let side = ICON_SIZE as i32;
+        let bitmap = item.GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY).ok()?;
+
+        let mut bgra = vec![0u8; ICON_SIZE * ICON_SIZE * 4];
+        let dc = CreateCompatibleDC(None);
+        let lines = GetDIBits(
+            dc,
+            bitmap,
+            0,
+            ICON_SIZE as u32,
+            Some(bgra.as_mut_ptr() as *mut c_void),
+            &mut bitmap_info(side),
+            DIB_RGB_COLORS,
+        );
+        let _ = DeleteDC(dc);
+        let _ = DeleteObject(bitmap.into());
+
+        for pixel in bgra.as_chunks_mut::<4>().0 {
+            let [b, g, r, alpha] = *pixel;
+            *pixel = straight([b, g, r], alpha);
+        }
+        (lines == side).then_some(bgra)
+    }
+}
+
+/// Symbol, das das Fenster selbst oder seine Klasse mitbringt.
+fn window_icon(hwnd: HWND) -> Option<Vec<u8>> {
     unsafe {
         let icon = icon_handle(hwnd)?;
         let size = ICON_SIZE as i32;
         let len = ICON_SIZE * ICON_SIZE * 4;
         // Doppelte Höhe: Das Symbol wird einmal auf Schwarz und einmal auf Weiß gezeichnet.
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: size,
-                biHeight: -2 * size,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
+        let info = bitmap_info(2 * size);
 
         let dc = CreateCompatibleDC(None);
         let mut bits = std::ptr::null_mut();
@@ -224,20 +304,24 @@ pub fn icon(hwnd: HWND) -> Option<Vec<u8>> {
 
         // Ältere Symbole haben keinen Alphakanal, nur eine Maske. Aus dem Unterschied
         // zwischen beiden Hintergründen ergibt sich die Deckkraft in jedem Fall.
-        let rgba: Vec<u8> = black
+        let bgra: Vec<u8> = black
             .as_chunks::<4>()
             .0
             .iter()
             .zip(white.as_chunks::<4>().0)
-            .flat_map(|(b, w)| [b[2], b[1], b[0], 255 - w[1].saturating_sub(b[1])])
+            .flat_map(|(b, w)| {
+                let alpha = 255 - w[1].saturating_sub(b[1]);
+                // Auf Schwarz gezeichnet ist die Farbe mit der Deckkraft vormultipliziert.
+                straight([b[0], b[1], b[2]], alpha)
+            })
             .collect();
 
         SelectObject(dc, previous);
         let _ = DeleteObject(bitmap.into());
         let _ = DeleteDC(dc);
 
-        let visible = rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0);
-        (drawn && visible).then_some(rgba)
+        let visible = bgra.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0);
+        (drawn && visible).then_some(bgra)
     }
 }
 
@@ -502,8 +586,11 @@ impl Mover {
 /// werden vorher wiederhergestellt, sonst würde Windows die neue Größe ignorieren.
 fn set_rect(hwnd: HWND, target: Rect) -> windows::core::Result<()> {
     unsafe {
-        if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
+        // Zweimal: Ein minimiertes Fenster kann zuerst in den maximierten Zustand zurückkehren.
+        for _ in 0..2 {
+            if IsIconic(hwnd).as_bool() || IsZoomed(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
         }
 
         // GetWindowRect enthält die unsichtbaren Ränder, DWM nicht. Die Differenz wird
@@ -529,5 +616,33 @@ fn set_rect(hwnd: HWND, target: Rect) -> windows::core::Result<()> {
             target.h + top + bottom,
             SWP_NOZORDER | SWP_NOACTIVATE,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, SW_MAXIMIZE, SW_MINIMIZE, WS_OVERLAPPEDWINDOW,
+    };
+    use windows::core::w;
+
+    #[test]
+    fn a_minimized_maximized_window_ends_up_restored_at_the_target() {
+        unsafe {
+            let hwnd = CreateWindowExW(
+                Default::default(), w!("STATIC"), w!("Test"), WS_OVERLAPPEDWINDOW,
+                0, 0, 300, 300, None, None, None, None,
+            )
+            .unwrap();
+            let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+            let _ = ShowWindow(hwnd, SW_MINIMIZE);
+            let target = Rect { x: 100, y: 100, w: 500, h: 400 };
+            let result = set_rect(hwnd, target);
+            let (zoomed, iconic) = (IsZoomed(hwnd).as_bool(), IsIconic(hwnd).as_bool());
+            let _ = DestroyWindow(hwnd);
+            assert!(result.is_ok());
+            assert!(!zoomed && !iconic);
+        }
     }
 }
